@@ -121,44 +121,105 @@ jobs:
       - name: Build utility
         run: go build -C ./ci -o runner ./cmd/main.go
 
+      # Secrets reach the runner through step environment variables and are fed
+      # to its stdin with printf. They are never interpolated into the script
+      # text, never passed on a command line and never echoed. printf %b expands
+      # backslash escapes exactly as the previous echo -e did, so multi-line
+      # values stored with literal \n sequences still arrive as separate lines.
+      - name: Mask expanded secret lines
+        env:
+          MULLVAD_WIREGUARD_PRIVATE_KEY: ${{ secrets.MULLVAD_WIREGUARD_PRIVATE_KEY }}
+          MULLVAD_WIREGUARD_ADDRESS: ${{ secrets.MULLVAD_WIREGUARD_ADDRESS }}
+          PROTONVPN_WIREGUARD_PRIVATE_KEY: ${{ secrets.PROTONVPN_WIREGUARD_PRIVATE_KEY }}
+          PROTONVPN_OPENVPN_USER: ${{ secrets.PROTONVPN_OPENVPN_USER }}
+          PROTONVPN_OPENVPN_PASSWORD: ${{ secrets.PROTONVPN_OPENVPN_PASSWORD }}
+          AIRVPN_WIREGUARD_PRIVATE_KEY: ${{ secrets.AIRVPN_WIREGUARD_PRIVATE_KEY }}
+          AIRVPN_WIREGUARD_PRESHARED_KEY: ${{ secrets.AIRVPN_WIREGUARD_PRESHARED_KEY }}
+          AIRVPN_WIREGUARD_ADDRESSES: ${{ secrets.AIRVPN_WIREGUARD_ADDRESSES }}
+          AIRVPN_OPENVPN_KEY: ${{ secrets.AIRVPN_OPENVPN_KEY }}
+          AIRVPN_OPENVPN_CERT: ${{ secrets.AIRVPN_OPENVPN_CERT }}
+          WINDSCRIBE_WIREGUARD_PRIVATE_KEY: ${{ secrets.WINDSCRIBE_WIREGUARD_PRIVATE_KEY }}
+          WINDSCRIBE_WIREGUARD_PRESHARED_KEY: ${{ secrets.WINDSCRIBE_WIREGUARD_PRESHARED_KEY }}
+          WINDSCRIBE_WIREGUARD_ADDRESSES: ${{ secrets.WINDSCRIBE_WIREGUARD_ADDRESSES }}
+          WINDSCRIBE_OPENVPN_USER: ${{ secrets.WINDSCRIBE_OPENVPN_USER }}
+          WINDSCRIBE_OPENVPN_PASSWORD: ${{ secrets.WINDSCRIBE_OPENVPN_PASSWORD }}
+        run: |
+          # The expanded lines differ from the registered secret strings, so
+          # register each of them with the log masker before any use.
+          mask_lines() {
+            printf '%b\n' "$1" | while IFS= read -r line; do
+              line="${line%$'\r'}"
+              if [ -n "$line" ]; then
+                echo "::add-mask::$line"
+              fi
+            done
+          }
+          mask_lines "$MULLVAD_WIREGUARD_PRIVATE_KEY"
+          mask_lines "$MULLVAD_WIREGUARD_ADDRESS"
+          mask_lines "$PROTONVPN_WIREGUARD_PRIVATE_KEY"
+          mask_lines "$PROTONVPN_OPENVPN_USER"
+          mask_lines "$PROTONVPN_OPENVPN_PASSWORD"
+          mask_lines "$AIRVPN_WIREGUARD_PRIVATE_KEY"
+          mask_lines "$AIRVPN_WIREGUARD_PRESHARED_KEY"
+          mask_lines "$AIRVPN_WIREGUARD_ADDRESSES"
+          mask_lines "$AIRVPN_OPENVPN_KEY"
+          mask_lines "$AIRVPN_OPENVPN_CERT"
+          mask_lines "$WINDSCRIBE_WIREGUARD_PRIVATE_KEY"
+          mask_lines "$WINDSCRIBE_WIREGUARD_PRESHARED_KEY"
+          mask_lines "$WINDSCRIBE_WIREGUARD_ADDRESSES"
+          mask_lines "$WINDSCRIBE_OPENVPN_USER"
+          mask_lines "$WINDSCRIBE_OPENVPN_PASSWORD"
+
       - name: Run Gluetun container with Mullvad configuration
-        run: echo -e "${{ secrets.MULLVAD_WIREGUARD_PRIVATE_KEY }}\n${{
-          secrets.MULLVAD_WIREGUARD_ADDRESS }}" | ./ci/runner mullvad
+        env:
+          MULLVAD_WIREGUARD_PRIVATE_KEY: ${{ secrets.MULLVAD_WIREGUARD_PRIVATE_KEY }}
+          MULLVAD_WIREGUARD_ADDRESS: ${{ secrets.MULLVAD_WIREGUARD_ADDRESS }}
+        run: printf '%b\n%b\n' "$MULLVAD_WIREGUARD_PRIVATE_KEY" "$MULLVAD_WIREGUARD_ADDRESS" | ./ci/runner mullvad
 
-      - name: Run Gluetun container with ProtonVPN Wireguard and port forwarding
-          configuration
-        run:
-          echo -e "${{ secrets.PROTONVPN_WIREGUARD_PRIVATE_KEY }}" | ./ci/runner
-          protonvpn-wireguard-port-forwarding
+      - name: Run Gluetun container with ProtonVPN Wireguard and port forwarding configuration
+        env:
+          PROTONVPN_WIREGUARD_PRIVATE_KEY: ${{ secrets.PROTONVPN_WIREGUARD_PRIVATE_KEY }}
+        run: printf '%b\n' "$PROTONVPN_WIREGUARD_PRIVATE_KEY" | ./ci/runner protonvpn-wireguard-port-forwarding
 
-      - name: Run Gluetun container with ProtonVPN OpenVPN and port forwarding
-          configuration
-        run: echo -e "${{ secrets.PROTONVPN_OPENVPN_USER }}\n${{
-          secrets.PROTONVPN_OPENVPN_PASSWORD }}" | ./ci/runner
-          protonvpn-openvpn-port-forwarding
+      - name: Run Gluetun container with ProtonVPN OpenVPN and port forwarding configuration
+        env:
+          PROTONVPN_OPENVPN_USER: ${{ secrets.PROTONVPN_OPENVPN_USER }}
+          PROTONVPN_OPENVPN_PASSWORD: ${{ secrets.PROTONVPN_OPENVPN_PASSWORD }}
+        run: printf '%b\n%b\n' "$PROTONVPN_OPENVPN_USER" "$PROTONVPN_OPENVPN_PASSWORD" | ./ci/runner protonvpn-openvpn-port-forwarding
 
       # - name:
       #     Run Gluetun container with Private Internet Access OpenVPN and port
       #     forwarding configuration
-      #   run: echo -e "${{ secrets.PRIVATEINTERNETACCESS_OPENVPN_USER }}\n${{
-      #     secrets.PRIVATEINTERNETACCESS_OPENVPN_PASSWORD }}" | ./ci/runner
-      #     private-internet-access-openvpn-port-forwarding
+      #   env:
+      #     PRIVATEINTERNETACCESS_OPENVPN_USER: ${{ secrets.PRIVATEINTERNETACCESS_OPENVPN_USER }}
+      #     PRIVATEINTERNETACCESS_OPENVPN_PASSWORD: ${{ secrets.PRIVATEINTERNETACCESS_OPENVPN_PASSWORD }}
+      #   run: printf '%b\n%b\n' "$PRIVATEINTERNETACCESS_OPENVPN_USER" "$PRIVATEINTERNETACCESS_OPENVPN_PASSWORD" | ./ci/runner private-internet-access-openvpn-port-forwarding
 
       - name: Run Gluetun container with AirVPN Wireguard configuration
-        run: echo -e "${{ secrets.AIRVPN_WIREGUARD_PRIVATE_KEY }}\n${{
-          secrets.AIRVPN_WIREGUARD_PRESHARED_KEY }}\n${{
-          secrets.AIRVPN_WIREGUARD_ADDRESSES }}" | ./ci/runner airvpn-wireguard
+        env:
+          AIRVPN_WIREGUARD_PRIVATE_KEY: ${{ secrets.AIRVPN_WIREGUARD_PRIVATE_KEY }}
+          AIRVPN_WIREGUARD_PRESHARED_KEY: ${{ secrets.AIRVPN_WIREGUARD_PRESHARED_KEY }}
+          AIRVPN_WIREGUARD_ADDRESSES: ${{ secrets.AIRVPN_WIREGUARD_ADDRESSES }}
+        run: printf '%b\n%b\n%b\n' "$AIRVPN_WIREGUARD_PRIVATE_KEY" "$AIRVPN_WIREGUARD_PRESHARED_KEY" "$AIRVPN_WIREGUARD_ADDRESSES" | ./ci/runner airvpn-wireguard
 
       - name: Run Gluetun container with AirVPN OpenVPN configuration
-        run: echo -e "${{ secrets.AIRVPN_OPENVPN_KEY }}\n${{ secrets.AIRVPN_OPENVPN_CERT }}" | ./ci/runner airvpn-openvpn
+        env:
+          AIRVPN_OPENVPN_KEY: ${{ secrets.AIRVPN_OPENVPN_KEY }}
+          AIRVPN_OPENVPN_CERT: ${{ secrets.AIRVPN_OPENVPN_CERT }}
+        run: printf '%b\n%b\n' "$AIRVPN_OPENVPN_KEY" "$AIRVPN_OPENVPN_CERT" | ./ci/runner airvpn-openvpn
 
       - name: Run Gluetun container with Windscribe Wireguard configuration
-        run: echo -e "${{ secrets.WINDSCRIBE_WIREGUARD_PRIVATE_KEY }}\n${{
-          secrets.WINDSCRIBE_WIREGUARD_PRESHARED_KEY }}\n${{
-          secrets.WINDSCRIBE_WIREGUARD_ADDRESSES }}" | ./ci/runner windscribe-wireguard
+        env:
+          WINDSCRIBE_WIREGUARD_PRIVATE_KEY: ${{ secrets.WINDSCRIBE_WIREGUARD_PRIVATE_KEY }}
+          WINDSCRIBE_WIREGUARD_PRESHARED_KEY: ${{ secrets.WINDSCRIBE_WIREGUARD_PRESHARED_KEY }}
+          WINDSCRIBE_WIREGUARD_ADDRESSES: ${{ secrets.WINDSCRIBE_WIREGUARD_ADDRESSES }}
+        run: printf '%b\n%b\n%b\n' "$WINDSCRIBE_WIREGUARD_PRIVATE_KEY" "$WINDSCRIBE_WIREGUARD_PRESHARED_KEY" "$WINDSCRIBE_WIREGUARD_ADDRESSES" | ./ci/runner windscribe-wireguard
 
       - name: Run Gluetun container with Windscribe OpenVPN configuration
-        run: echo -e "${{ secrets.WINDSCRIBE_OPENVPN_USER }}\n${{ secrets.WINDSCRIBE_OPENVPN_PASSWORD }}" | ./ci/runner windscribe-openvpn
+        env:
+          WINDSCRIBE_OPENVPN_USER: ${{ secrets.WINDSCRIBE_OPENVPN_USER }}
+          WINDSCRIBE_OPENVPN_PASSWORD: ${{ secrets.WINDSCRIBE_OPENVPN_PASSWORD }}
+        run: printf '%b\n%b\n' "$WINDSCRIBE_OPENVPN_USER" "$WINDSCRIBE_OPENVPN_PASSWORD" | ./ci/runner windscribe-openvpn
 
   codeql:
     runs-on: ubuntu-latest
